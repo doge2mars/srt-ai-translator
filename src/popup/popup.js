@@ -85,9 +85,9 @@ let providerProfiles = {};
 let customModels = [];
 
 const TRACK_GLOSSARY_SAMPLE = [
-  'A-skip=A字垫步跳',
-  'B-skip=B字垫步跳',
-  'C-skip=C字垫步跳',
+  'A-skip=A-skip',
+  'B-skip=B-skip',
+  'C-skip=C-skip',
   'wicket drill=标志物步幅跑',
   'drive phase=加速蹬伸阶段',
   'max velocity=最大速度阶段',
