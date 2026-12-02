@@ -57,6 +57,7 @@ const els = {
   pageStatusText: document.getElementById('pageStatusText'),
   pageSubSource: document.getElementById('pageSubSource'),
   clearCacheBtn: document.getElementById('clearCacheBtn'),
+  retranslateBtn: document.getElementById('retranslateBtn'),
   cacheMsg: document.getElementById('cacheMsg'),
   addModelBtn: document.getElementById('addModelBtn'),
   delModelBtn: document.getElementById('delModelBtn'),
@@ -483,6 +484,26 @@ els.popupFileInput.addEventListener('change', (e) => {
   };
   reader.readAsText(file, 'utf-8');
   els.popupFileInput.value = '';
+});
+
+els.retranslateBtn?.addEventListener('click', async () => {
+  const { best, tabId } = await getPageStatus(false);
+  if (!tabId || !best) {
+    els.cacheMsg.textContent = '当前页面未检测到视频字幕';
+    return;
+  }
+  let res = null;
+  try {
+    res = await chrome.tabs.sendMessage(tabId, { type: 'RETRANSLATE_CURRENT' }, { frameId: best.frameId });
+  } catch (_) {}
+  if (res && res.ok) {
+    els.cacheMsg.textContent = res.started
+      ? '已清除当前视频缓存，正在用当前模型重新翻译...'
+      : '已清除当前视频缓存';
+    await refreshPageStatus();
+  } else {
+    els.cacheMsg.textContent = (res && res.error) || '当前页面还没有可重译的字幕';
+  }
 });
 
 els.clearCacheBtn.addEventListener('click', async () => {

@@ -193,7 +193,10 @@
           <input type="checkbox" id="autoDownloadSrt" />
           全片翻译完自动下载 .srt
         </label>
-        <button id="clearCacheBtn" class="btn btn-link">清除翻译缓存</button>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button id="retranslateBtn" class="btn btn-link" title="仅清除当前视频的翻译缓存，立即用当前模型重新翻译">重译当前视频</button>
+          <button id="clearCacheBtn" class="btn btn-link" title="清除所有历史视频的翻译缓存">清除全部缓存</button>
+        </div>
       </div>
       <span id="cacheMsg" class="muted"></span>
     </section>

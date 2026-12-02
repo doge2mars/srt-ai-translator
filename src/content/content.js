@@ -145,6 +145,15 @@
       downloadTranslatedSrt();
     });
 
+    const retranslateBtn = document.createElement('button');
+    retranslateBtn.className = 'srt-ai-btn';
+    retranslateBtn.textContent = '重译';
+    retranslateBtn.title = '清除当前视频缓存，用当前模型重新翻译';
+    retranslateBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      retranslateCurrentVideo();
+    });
+
     fileInput = document.createElement('input');
     fileInput.type = 'file';
     fileInput.accept = '.srt,.vtt,text/plain';
@@ -183,7 +192,7 @@
     });
 
     toolbarEl = toolbar;
-    toolbar.append(statusEl, toggleBtn, modeBtn, minusBtn, offsetLabel, plusBtn, uploadBtn, exportBtn, closeBtn, fileInput);
+    toolbar.append(statusEl, toggleBtn, modeBtn, minusBtn, offsetLabel, plusBtn, uploadBtn, exportBtn, retranslateBtn, closeBtn, fileInput);
     rootEl.append(subBoxEl, toolbar, dropHint);
 
     // Restore custom toolbar position if user previously dragged it
@@ -342,6 +351,13 @@
     try {
       if (!chrome?.runtime?.id) return;
       Promise.resolve(chrome.storage.local.set(obj)).catch(() => {});
+    } catch (_) {}
+  }
+
+  function safeStorageRemove(keys) {
+    try {
+      if (!chrome?.runtime?.id) return;
+      Promise.resolve(chrome.storage.local.remove(keys)).catch(() => {});
     } catch (_) {}
   }
 
@@ -817,12 +833,16 @@
   }
 
   function getCacheKey() {
-    const provTag = state.settings.provider === 'google_free' ? 'gfree' : 'ai';
+    const prov = state.settings.provider || 'ollama';
+    const modelTag =
+      prov === 'google_free'
+        ? 'gfree'
+        : `${prov}_${(state.settings.model || '').trim()}`;
     const domainTag = state.settings.domainPreset || 'general';
     const customTag = state.settings.customPrompt
       ? '_' + Parser.hashString(state.settings.customPrompt.trim())
       : '';
-    return `srtCache_${state.subtitleHash}_${state.settings.targetLang}_${provTag}_${domainTag}${customTag}`;
+    return `srtCache_${state.subtitleHash}_${state.settings.targetLang}_${Parser.hashString(modelTag)}_${domainTag}${customTag}`;
   }
 
   let cacheSaveTimer = null;
@@ -833,6 +853,29 @@
       const key = getCacheKey();
       safeStorageSet({ [key]: state.translations });
     }, 800);
+  }
+
+  function retranslateCurrentVideo() {
+    if (state.cues.length === 0) {
+      return { ok: false, error: '当前页面还没有已加载的字幕' };
+    }
+    clearTimeout(cacheSaveTimer);
+    resetTranslationWorkers();
+    if (state.subtitleHash) {
+      safeStorageRemove(getCacheKey());
+    }
+    state.translations = {};
+    state.failCount = {};
+    state.lastError = '';
+    state.autoDownloadedHash = '';
+    state.activeCueId = -1;
+    updateToolbarUI();
+    renderCurrentCue();
+    if (!state.settings.enabled) {
+      return { ok: true, cleared: true, started: false };
+    }
+    scheduleTranslation();
+    return { ok: true, cleared: true, started: true };
   }
 
   function getPlayerSliderTime() {
@@ -1653,23 +1696,32 @@
       applyOverlayStyles();
       updateToolbarUI();
       if (prevKey !== nextKey && state.cues.length > 0) {
+        clearTimeout(cacheSaveTimer);
         resetTranslationWorkers();
         state.translations = {};
         state.failCount = {};
-        safeStorageGet(nextKey)
-          .then((res) => {
-            if (res && res[nextKey]) state.translations = res[nextKey];
-          })
-          .finally(() => {
-            renderCurrentCue();
-            scheduleTranslation();
-          });
+        if (state.subtitleHash) {
+          safeStorageGet(nextKey)
+            .then((res) => {
+              if (res && res[nextKey]) state.translations = res[nextKey];
+            })
+            .finally(() => {
+              renderCurrentCue();
+              scheduleTranslation();
+            });
+        } else {
+          renderCurrentCue();
+          if (state.settings.enabled) scheduleTranslation();
+        }
       } else {
         if (!state.settings.enabled) resetTranslationWorkers();
         renderCurrentCue();
         if (state.settings.enabled) scheduleTranslation();
       }
       sendResponse({ ok: true });
+    } else if (message?.type === 'RETRANSLATE_CURRENT') {
+      const res = retranslateCurrentVideo();
+      sendResponse(res);
     } else if (message?.type === 'LOAD_SRT_TEXT') {
       loadSubtitleContent(message.content, `手动导入: ${message.fileName || 'SRT'}`);
       sendResponse({ ok: true });
