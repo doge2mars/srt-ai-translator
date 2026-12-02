@@ -40,6 +40,12 @@ const els = {
   targetLang: document.getElementById('targetLang'),
   domainPreset: document.getElementById('domainPreset'),
   customPrompt: document.getElementById('customPrompt'),
+  glossary: document.getElementById('glossary'),
+  glossaryCount: document.getElementById('glossaryCount'),
+  presetTrackGlossaryBtn: document.getElementById('presetTrackGlossaryBtn'),
+  importGlossaryBtn: document.getElementById('importGlossaryBtn'),
+  exportGlossaryBtn: document.getElementById('exportGlossaryBtn'),
+  glossaryFileInput: document.getElementById('glossaryFileInput'),
   displayMode: document.getElementById('displayMode'),
   batchSize: document.getElementById('batchSize'),
   concurrency: document.getElementById('concurrency'),
@@ -77,6 +83,97 @@ const els = {
 
 let providerProfiles = {};
 let customModels = [];
+
+const TRACK_GLOSSARY_SAMPLE = [
+  'A-skip=A字垫步跳',
+  'B-skip=B字垫步跳',
+  'C-skip=C字垫步跳',
+  'wicket drill=标志物步幅跑',
+  'drive phase=加速蹬伸阶段',
+  'max velocity=最大速度阶段',
+  'top speed=最高速度',
+  'ground contact time=触地时间',
+  'dorsiflexion=踝背屈',
+  'plyometrics=增强式训练',
+  'high knees=高抬腿',
+  'butt kicks=后踢腿',
+  'bounding=跨步跳',
+  'strides=大步加速跑',
+  'block start=蹲踞式起跑',
+  'triple extension=三关节充分蹬伸',
+  'front side mechanics=前侧力学',
+  'back side mechanics=后侧力学',
+  'マーカー走=标志物跑'
+].join('\n');
+
+function parseGlossaryLines(rawText) {
+  if (!rawText || typeof rawText !== 'string') return [];
+  const trimmed = rawText.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const data = JSON.parse(trimmed);
+      const out = [];
+      if (Array.isArray(data)) {
+        for (const item of data) {
+          if (item && typeof item === 'object') {
+            const src = String(item.src || item.source || item.term || item.en || '').trim();
+            const dst = String(item.dst || item.target || item.translation || item.zh || '').trim();
+            if (src && dst) out.push({ src, dst });
+          }
+        }
+      } else if (data && typeof data === 'object') {
+        for (const [k, v] of Object.entries(data)) {
+          if (String(k).trim() && typeof v === 'string' && v.trim()) {
+            out.push({ src: String(k).trim(), dst: v.trim() });
+          }
+        }
+      }
+      if (out.length > 0) return out;
+    } catch (_) {}
+  }
+
+  const seps = ['=>', '->', '=', '\t', ','];
+  const out = [];
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
+    let sepIdx = -1;
+    let sepLen = 0;
+    for (const sep of seps) {
+      const idx = line.indexOf(sep);
+      if (idx > 0) {
+        sepIdx = idx;
+        sepLen = sep.length;
+        break;
+      }
+    }
+    if (sepIdx === -1) continue;
+    const src = line.slice(0, sepIdx).trim().replace(/^["']|["']$/g, '');
+    const dst = line.slice(sepIdx + sepLen).trim().replace(/^["']|["']$/g, '');
+    if (src && dst) out.push({ src, dst });
+  }
+  return out;
+}
+
+function mergeGlossaryText(baseText, incomingText, preferIncoming = true) {
+  const map = new Map();
+  for (const item of parseGlossaryLines(baseText)) {
+    map.set(item.src.toLowerCase(), item);
+  }
+  for (const item of parseGlossaryLines(incomingText)) {
+    const k = item.src.toLowerCase();
+    if (preferIncoming || !map.has(k)) map.set(k, item);
+  }
+  return Array.from(map.values())
+    .map((item) => `${item.src}=${item.dst}`)
+    .join('\n');
+}
+
+function updateGlossaryCount() {
+  if (!els.glossaryCount || !els.glossary) return;
+  const count = parseGlossaryLines(els.glossary.value).length;
+  els.glossaryCount.textContent = count > 0 ? `(${count}条)` : '';
+}
 
 function renderCustomModelOptions() {
   if (!els.customModelGroup) return;
@@ -132,6 +229,7 @@ function collectSettingsFromUI() {
     targetLang: els.targetLang.value,
     domainPreset: els.domainPreset.value,
     customPrompt: els.customPrompt.value.trim(),
+    glossary: els.glossary ? els.glossary.value.trim() : '',
     displayMode: els.displayMode.value,
     batchSize: Math.max(5, Math.min(30, Number(els.batchSize.value) || 15)),
     concurrency: Math.max(1, Math.min(8, Math.floor(Number(els.concurrency.value) || 1))),
@@ -170,6 +268,10 @@ function applySettingsToUI(s) {
   els.targetLang.value = s.targetLang || '简体中文';
   els.domainPreset.value = s.domainPreset || 'general';
   els.customPrompt.value = s.customPrompt || '';
+  if (els.glossary) {
+    els.glossary.value = s.glossary || '';
+    updateGlossaryCount();
+  }
   els.displayMode.value = s.displayMode || 'bilingual';
   els.batchSize.value = s.batchSize || 15;
   if (els.concurrency) els.concurrency.value = Math.max(1, Math.min(8, Number(s.concurrency) || 1));
@@ -422,8 +524,67 @@ els.delModelBtn?.addEventListener('click', () => {
   saveAndSyncSettings(false);
 });
 
-[els.baseUrl, els.model, els.apiKey, els.customPrompt, els.batchSize, els.concurrency].forEach((el) => {
-  el?.addEventListener('input', scheduleAutoSave);
+[els.baseUrl, els.model, els.apiKey, els.customPrompt, els.glossary, els.batchSize, els.concurrency].forEach((el) => {
+  el?.addEventListener('input', () => {
+    if (el === els.glossary) updateGlossaryCount();
+    scheduleAutoSave();
+  });
+});
+
+els.presetTrackGlossaryBtn?.addEventListener('click', () => {
+  if (!els.glossary) return;
+  // Keep user's custom translations if already defined for the same term
+  els.glossary.value = mergeGlossaryText(els.glossary.value, TRACK_GLOSSARY_SAMPLE, false);
+  updateGlossaryCount();
+  saveAndSyncSettings(false);
+  els.testResult.className = 'msg ok';
+  els.testResult.textContent = `已合并田径常用术语模板（共 ${parseGlossaryLines(els.glossary.value).length} 条），已自动触发重译`;
+});
+
+els.importGlossaryBtn?.addEventListener('click', () => {
+  els.glossaryFileInput?.click();
+});
+
+els.glossaryFileInput?.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file || !els.glossary) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (typeof reader.result === 'string') {
+      const imported = parseGlossaryLines(reader.result);
+      if (imported.length === 0) {
+        els.testResult.className = 'msg err';
+        els.testResult.textContent = '未能从文件中识别出术语（请使用每行 原文=译文 或 CSV/JSON 格式）';
+        return;
+      }
+      els.glossary.value = mergeGlossaryText(els.glossary.value, reader.result, true);
+      updateGlossaryCount();
+      saveAndSyncSettings(false);
+      els.testResult.className = 'msg ok';
+      els.testResult.textContent = `成功导入 ${imported.length} 条术语（当前共 ${parseGlossaryLines(els.glossary.value).length} 条）`;
+    }
+  };
+  reader.readAsText(file, 'utf-8');
+  els.glossaryFileInput.value = '';
+});
+
+els.exportGlossaryBtn?.addEventListener('click', () => {
+  if (!els.glossary) return;
+  const content = els.glossary.value.trim();
+  if (!content) {
+    els.testResult.className = 'msg err';
+    els.testResult.textContent = '当前术语表为空，无需导出';
+    return;
+  }
+  const blob = new Blob([content + '\n'], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'srt-ai-glossary.txt';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 });
 
 els.fontSize.addEventListener('input', () => {

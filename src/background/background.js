@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = {
   autoDownloadSrt: false,
   domainPreset: 'general',
   customPrompt: '',
+  glossary: '',
   providerProfiles: {},
   customModels: []
 };
@@ -22,7 +23,7 @@ const DEFAULT_SETTINGS = {
 const DOMAIN_PROMPTS = {
   general: '日常影视与综合视频，译文自然口语化。',
   track_fitness:
-    '专业田径、跑步技术、体能训练教练教学视频。请使用地道的田径与运动科学术语（如配速、步频、步幅、间歇跑、核心、发力、标志物跑/マーカー走、钻栏、超量恢复等）。注意原字幕可能是语音识别生成，若遇到明显同音字错误（如日语「マーカー層」实为「マーカー走」），请结合田径训练语境自动修正翻译。',
+    '专业田径、跑步技术、体能训练教练教学视频。请使用地道的田径与运动科学术语（如 A-skip=A字垫步跳、B-skip=B字垫步跳、C-skip=C字垫步跳、wicket drill=标志物步幅跑、plyometrics=增强式训练、dorsiflexion=踝背屈、配速、步频、步幅、间歇跑、核心、发力、超量恢复等）。切勿把 B-skip / A-skip 直译为跳绳或跳跃。注意原字幕可能是语音识别生成，若遇到明显同音字错误（如日语「マーカー層」实为「マーカー走」），请结合田径训练语境自动修正翻译。',
   medical_health:
     '运动康复、解剖学与医学健康视频。请准确翻译肌肉群、关节、生物力学及康复训练专业术语。',
   tech_code:
@@ -58,10 +59,68 @@ function normalizeSourceLine(text) {
     .join(' ');
 }
 
+function parseGlossary(rawText) {
+  if (!rawText || typeof rawText !== 'string') return [];
+  const map = new Map();
+  const seps = ['=>', '->', '=', '\t', ','];
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
+    let sepIdx = -1;
+    let sepLen = 0;
+    for (const sep of seps) {
+      const idx = line.indexOf(sep);
+      if (idx > 0) {
+        sepIdx = idx;
+        sepLen = sep.length;
+        break;
+      }
+    }
+    if (sepIdx === -1) continue;
+    const src = line.slice(0, sepIdx).trim().replace(/^["']|["']$/g, '');
+    const dst = line.slice(sepIdx + sepLen).trim().replace(/^["']|["']$/g, '');
+    if (!src || !dst) continue;
+    map.set(src.toLowerCase(), { src, dst });
+  }
+  return Array.from(map.values()).sort((a, b) => b.src.length - a.src.length);
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchGlossaryForBatch(glossaryRaw, contextCues, targetCues) {
+  const entries = parseGlossary(glossaryRaw);
+  if (entries.length === 0) return [];
+  const haystack = [...(contextCues || []), ...(targetCues || [])]
+    .map((c) => normalizeSourceLine(c.text))
+    .join('\n');
+  if (!haystack) return [];
+  const lowerHaystack = haystack.toLowerCase();
+
+  const matched = [];
+  for (const entry of entries) {
+    if (matched.length >= 30) break;
+    if (/^[A-Za-z0-9\s\-./+]+$/.test(entry.src)) {
+      const flexPattern = entry.src
+        .trim()
+        .split(/[\s-]+/)
+        .map(escapeRegExp)
+        .join('[\\s-]+');
+      const re = new RegExp(`(?<![A-Za-z0-9])${flexPattern}(?:s|es)?(?![A-Za-z0-9])`, 'i');
+      if (re.test(haystack)) matched.push(entry);
+    } else if (lowerHaystack.includes(entry.src.toLowerCase())) {
+      matched.push(entry);
+    }
+  }
+  return matched;
+}
+
 function buildTranslationPrompt(contextCues, targetCues, settings) {
   const targetLang = settings.targetLang || '简体中文';
   const presetDesc = DOMAIN_PROMPTS[settings.domainPreset] || DOMAIN_PROMPTS.general;
   const extraPrompt = (settings.customPrompt || '').trim();
+  const matchedTerms = matchGlossaryForBatch(settings.glossary, contextCues, targetCues);
 
   const contextBlock =
     contextCues && contextCues.length > 0
@@ -78,6 +137,13 @@ function buildTranslationPrompt(contextCues, targetCues, settings) {
   ];
   if (extraPrompt) {
     systemLines.push(`【用户补充术语/要求】：${extraPrompt}`);
+  }
+  if (matchedTerms.length > 0) {
+    systemLines.push(
+      `【本批强制术语对照表（严禁随意意译，必须严格使用对应译名）】：\n${matchedTerms
+        .map((t) => `- ${t.src} → ${t.dst}`)
+        .join('\n')}`
+    );
   }
   systemLines.push(
     `【严格规则】：`,

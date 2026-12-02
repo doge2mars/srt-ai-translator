@@ -216,7 +216,8 @@ h1 {
 input[type="text"],
 input[type="password"],
 input[type="number"],
-select {
+select,
+.glossary-input {
   width: 100%;
   background: #0f172a;
   border: 1px solid #334155;
@@ -227,8 +228,17 @@ select {
   outline: none;
 }
 
+.glossary-input {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 68px;
+}
+
 input:focus,
-select:focus {
+select:focus,
+.glossary-input:focus {
   border-color: #6366f1;
 }
 

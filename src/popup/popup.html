@@ -144,6 +144,19 @@
         <input type="text" id="customPrompt" placeholder="例：日本短跑教练讲解，マーカー走=标志物跑" />
       </div>
 
+      <div class="field">
+        <div class="field-header-row">
+          <label for="glossary">专业术语表 <span id="glossaryCount" class="muted"></span></label>
+          <div class="provider-actions">
+            <button type="button" id="presetTrackGlossaryBtn" class="action-btn" title="一键填入常用田径/短跑术语，与现有条目合并">田径模板</button>
+            <button type="button" id="importGlossaryBtn" class="action-btn" title="导入 .txt / .csv / .json 术语表（每行 原文=译文）">导入</button>
+            <button type="button" id="exportGlossaryBtn" class="action-btn" title="导出当前术语表为 .txt 文件">导出</button>
+          </div>
+          <input type="file" id="glossaryFileInput" accept=".txt,.csv,.tsv,.json,text/plain" hidden />
+        </div>
+        <textarea id="glossary" class="glossary-input" rows="4" placeholder="每行一条（支持 原文=译文 或 CSV），仅当前批次命中的词才会发给模型：&#10;B-skip=B字垫步跳&#10;A-skip=A字垫步跳&#10;wicket drill=标志物步幅跑"></textarea>
+      </div>
+
       <div class="btn-row">
         <button id="testBtn" class="btn btn-outline">测试连接</button>
         <button id="saveBtn" class="btn btn-primary">保存设置</button>

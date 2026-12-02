@@ -21,7 +21,8 @@
       timeOffset: 0,
       autoDownloadSrt: false,
       domainPreset: 'general',
-      customPrompt: ''
+      customPrompt: '',
+      glossary: ''
     },
     video: null,
     cues: [],
@@ -842,7 +843,10 @@
     const customTag = state.settings.customPrompt
       ? '_' + Parser.hashString(state.settings.customPrompt.trim())
       : '';
-    return `srtCache_${state.subtitleHash}_${state.settings.targetLang}_${Parser.hashString(modelTag)}_${domainTag}${customTag}`;
+    const glossaryTag = state.settings.glossary
+      ? '_g' + Parser.hashString(state.settings.glossary.trim())
+      : '';
+    return `srtCache_${state.subtitleHash}_${state.settings.targetLang}_${Parser.hashString(modelTag)}_${domainTag}${customTag}${glossaryTag}`;
   }
 
   let cacheSaveTimer = null;
