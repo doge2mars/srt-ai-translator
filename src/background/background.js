@@ -63,23 +63,49 @@ function parseGlossary(rawText) {
   if (!rawText || typeof rawText !== 'string') return [];
   const map = new Map();
   const seps = ['=>', '->', '=', '\t', ','];
+  const translateToRe = /\s+translates\s+to\s+/i;
   for (const rawLine of rawText.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
-    let sepIdx = -1;
-    let sepLen = 0;
-    for (const sep of seps) {
-      const idx = line.indexOf(sep);
-      if (idx > 0) {
-        sepIdx = idx;
-        sepLen = sep.length;
-        break;
-      }
+    if (
+      !line ||
+      line.startsWith('#') ||
+      line.startsWith('//') ||
+      line.startsWith('---') ||
+      line.startsWith('```') ||
+      line.startsWith('>') ||
+      line.startsWith('**') ||
+      /^Reference the following/i.test(line) ||
+      /^Translate the following/i.test(line) ||
+      /^\{source_text\}$/i.test(line)
+    ) {
+      continue;
     }
-    if (sepIdx === -1) continue;
-    const src = line.slice(0, sepIdx).trim().replace(/^["']|["']$/g, '');
-    const dst = line.slice(sepIdx + sepLen).trim().replace(/^["']|["']$/g, '');
-    if (!src || !dst) continue;
+
+    let src = '';
+    let dst = '';
+    const tMatch = line.match(translateToRe);
+    if (tMatch && tMatch.index > 0) {
+      src = line.slice(0, tMatch.index);
+      dst = line.slice(tMatch.index + tMatch[0].length);
+    } else {
+      let sepIdx = -1;
+      let sepLen = 0;
+      for (const sep of seps) {
+        const idx = line.indexOf(sep);
+        if (idx > 0) {
+          sepIdx = idx;
+          sepLen = sep.length;
+          break;
+        }
+      }
+      if (sepIdx === -1) continue;
+      src = line.slice(0, sepIdx);
+      dst = line.slice(sepIdx + sepLen);
+    }
+
+    src = src.trim().replace(/^["']|["']$/g, '');
+    dst = dst.trim().replace(/^["']|["']$/g, '');
+    if (!src || !dst || src.includes('{text}') || dst.includes('{text}')) continue;
     map.set(src.toLowerCase(), { src, dst });
   }
   return Array.from(map.values()).sort((a, b) => b.src.length - a.src.length);
@@ -87,6 +113,41 @@ function parseGlossary(rawText) {
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildAsciiTermRegex(term) {
+  const tokens = term.trim().split(/[\s-]+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+  const lastIdx = tokens.length - 1;
+  const parts = tokens.map((tok, idx) => {
+    if (
+      idx === lastIdx &&
+      /^[A-Za-z]+$/.test(tok) &&
+      tok.length > 3 &&
+      !/(?:ss|us|is)$/i.test(tok) &&
+      /s$/i.test(tok)
+    ) {
+      return `${escapeRegExp(tok.slice(0, -1))}s?`;
+    }
+    const escaped = escapeRegExp(tok);
+    return idx === lastIdx ? `${escaped}(?:s|es)?` : escaped;
+  });
+  return new RegExp(`(?<![A-Za-z0-9])${parts.join('[\\s-]+')}(?![A-Za-z0-9])`, 'i');
+}
+
+function getTermVariants(src) {
+  const m = src.match(/^(.+?)\s*[（(]([^()（）]+)[)）]\s*$/);
+  if (!m) return [src];
+  const base = m[1].trim();
+  const paren = m[2].trim();
+  const variants = [src, `${base} ${paren}`];
+  if (base.length >= 4 || /[^\x00-\x7F]/.test(base)) {
+    variants.push(base);
+  }
+  if (/^[A-Z0-9][A-Za-z0-9/+\-]{1,}$/.test(paren)) {
+    variants.push(paren);
+  }
+  return Array.from(new Set(variants));
 }
 
 function matchGlossaryForBatch(glossaryRaw, contextCues, targetCues) {
@@ -99,21 +160,91 @@ function matchGlossaryForBatch(glossaryRaw, contextCues, targetCues) {
   const lowerHaystack = haystack.toLowerCase();
 
   const matched = [];
+  const seenSurface = new Set();
   for (const entry of entries) {
     if (matched.length >= 30) break;
-    if (/^[A-Za-z0-9\s\-./+]+$/.test(entry.src)) {
-      const flexPattern = entry.src
-        .trim()
-        .split(/[\s-]+/)
-        .map(escapeRegExp)
-        .join('[\\s-]+');
-      const re = new RegExp(`(?<![A-Za-z0-9])${flexPattern}(?:s|es)?(?![A-Za-z0-9])`, 'i');
-      if (re.test(haystack)) matched.push(entry);
-    } else if (lowerHaystack.includes(entry.src.toLowerCase())) {
-      matched.push(entry);
+    for (const variant of getTermVariants(entry.src)) {
+      if (/^[A-Za-z0-9\s\-./+()]+$/.test(variant)) {
+        const re = buildAsciiTermRegex(variant);
+        const m = re ? haystack.match(re) : null;
+        if (m) {
+          const surface = m[0].trim();
+          const key = surface.toLowerCase();
+          if (!seenSurface.has(key)) {
+            seenSurface.add(key);
+            matched.push({ src: surface, dst: entry.dst });
+          }
+          break;
+        }
+      } else if (lowerHaystack.includes(variant.toLowerCase())) {
+        const key = variant.toLowerCase();
+        if (!seenSurface.has(key)) {
+          seenSurface.add(key);
+          matched.push({ src: variant, dst: entry.dst });
+        }
+        break;
+      }
     }
   }
   return matched;
+}
+
+const HYMT_LANG_MAP = {
+  '简体中文': 'Chinese',
+  '繁體中文': 'Traditional Chinese',
+  'English': 'English',
+  '日本語': 'Japanese'
+};
+
+function isHyMTModel(modelName) {
+  return /hy[-_]?mt|hunyuan[-_]?mt/i.test(modelName || '');
+}
+
+function buildHyMTPrompt(contextCues, targetCues, settings) {
+  const targetLangEn = HYMT_LANG_MAP[settings.targetLang] || 'Chinese';
+  const matchedTerms = matchGlossaryForBatch(settings.glossary, contextCues, targetCues);
+  const sourceText =
+    targetCues.length === 1
+      ? normalizeSourceLine(targetCues[0].text)
+      : targetCues.map((c) => `[${c.id}] ${normalizeSourceLine(c.text)}`).join('\n');
+
+  if (matchedTerms.length > 0) {
+    const refs = matchedTerms.map((t) => `${t.src} translates to ${t.dst}`).join('\n');
+    return `Reference the following translations:\n${refs}\n\nTranslate the following text into ${targetLangEn}. Note that you must ONLY output the translated result without any additional explanation:\n${sourceText}`;
+  }
+  return `Translate the following text into ${targetLangEn}, without additional explanation.\n\n${sourceText}`;
+}
+
+function parseHyMTResponse(rawText, targetCues) {
+  const cleaned = stripThinking(rawText)
+    .replace(/^```[\w-]*\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+  if (!cleaned) return {};
+
+  if (targetCues.length === 1) {
+    const single = cleanTranslatedLine(
+      cleaned.replace(/^[\[【(]?\d+[\]】)]?\s*[:：\-\.、]?\s*/, '')
+    );
+    return single ? { [targetCues[0].id]: single } : {};
+  }
+
+  const parsed = parseTranslationResponse(cleaned, targetCues);
+  if (Object.keys(parsed).length > 0) return parsed;
+
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === targetCues.length) {
+    const out = {};
+    lines.forEach((line, idx) => {
+      const text = cleanTranslatedLine(line.replace(/^[\[【(]?\d+[\]】)]?\s*[:：\-\.、]?\s*/, ''));
+      if (text) out[targetCues[idx].id] = text;
+    });
+    return out;
+  }
+  return {};
 }
 
 function buildTranslationPrompt(contextCues, targetCues, settings) {
@@ -327,7 +458,27 @@ async function translateCuesWithGoogleFree(targetCues, targetLang) {
 
 const ZHIPU_FREE_FALLBACKS = ['glm-4.7-flash', 'glm-4.5-flash', 'glm-4-flash-250414'];
 
-async function callChatCompletion(settings, messages, temperature = 0.2) {
+async function postChatRequest(url, headers, body, isLocal) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), isLocal ? 60000 : 35000);
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+  } catch (e) {
+    if (e.name === 'AbortError') {
+      throw new Error(`模型响应超时 (${isLocal ? '60s' : '35s'})，请检查模型负载或调小批次`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callChatCompletion(settings, messages, optionsOrTemp = 0.2) {
   const url = normalizeChatUrl(settings.baseUrl);
   const headers = {
     'Content-Type': 'application/json'
@@ -335,6 +486,10 @@ async function callChatCompletion(settings, messages, temperature = 0.2) {
   if (settings.apiKey && settings.apiKey.trim()) {
     headers['Authorization'] = `Bearer ${settings.apiKey.trim()}`;
   }
+
+  const opts =
+    typeof optionsOrTemp === 'number' ? { temperature: optionsOrTemp } : optionsOrTemp || {};
+  const temperature = typeof opts.temperature === 'number' ? opts.temperature : 0.2;
 
   const isZhipu = /bigmodel\.cn|z\.ai/i.test(url);
   const modelsToTry = [settings.model];
@@ -363,31 +518,30 @@ async function callChatCompletion(settings, messages, temperature = 0.2) {
       temperature,
       max_tokens: 4096
     };
+    if (typeof opts.top_p === 'number') body.top_p = opts.top_p;
+    if (typeof opts.top_k === 'number') body.top_k = opts.top_k;
+    if (typeof opts.repetition_penalty === 'number') {
+      body.repetition_penalty = opts.repetition_penalty;
+    }
     if (isZhipu) {
       body.thinking = { type: 'disabled' };
     } else if (isQwen3) {
       body.chat_template_kwargs = { enable_thinking: false };
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), isLocal ? 60000 : 35000);
+    let resp = await postChatRequest(url, headers, body, isLocal);
 
-    let resp;
-    try {
-      resp = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
-    } catch (e) {
-      clearTimeout(timer);
-      if (e.name === 'AbortError') {
-        throw new Error(`模型响应超时 (${isLocal ? '60s' : '35s'})，请检查模型负载或调小批次`);
-      }
-      throw e;
+    // Some strict OpenAI-compatible gateways (e.g. Bionic / proxies) reject top_k or repetition_penalty with 400/422
+    if (
+      !resp.ok &&
+      (resp.status === 400 || resp.status === 422) &&
+      (body.top_k !== undefined || body.repetition_penalty !== undefined)
+    ) {
+      const fallbackBody = { ...body };
+      delete fallbackBody.top_k;
+      delete fallbackBody.repetition_penalty;
+      resp = await postChatRequest(url, headers, fallbackBody, isLocal);
     }
-    clearTimeout(timer);
 
     if (resp.ok) {
       const data = await resp.json();
@@ -409,17 +563,38 @@ async function callChatCompletion(settings, messages, temperature = 0.2) {
   throw lastErr;
 }
 
+const HYMT_SAMPLING_OPTIONS = {
+  temperature: 0.7,
+  top_p: 0.6,
+  top_k: 20,
+  repetition_penalty: 1.05
+};
+
 async function translateCues(settings, contextCues, targetCues, depth = 0) {
-  const { systemPrompt, userPrompt } = buildTranslationPrompt(contextCues, targetCues, settings);
-  const raw = await callChatCompletion(settings, [
-    { role: 'system', content: systemPrompt },
-    { role: 'user', content: userPrompt }
-  ]);
-  const translations = parseTranslationResponse(raw, targetCues);
+  const useHyMT = isHyMTModel(settings.model);
+  let raw = '';
+  let translations = {};
+  if (useHyMT) {
+    const userPrompt = buildHyMTPrompt(contextCues, targetCues, settings);
+    raw = await callChatCompletion(
+      settings,
+      [{ role: 'user', content: userPrompt }],
+      HYMT_SAMPLING_OPTIONS
+    );
+    translations = parseHyMTResponse(raw, targetCues);
+  } else {
+    const { systemPrompt, userPrompt } = buildTranslationPrompt(contextCues, targetCues, settings);
+    raw = await callChatCompletion(settings, [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ]);
+    translations = parseTranslationResponse(raw, targetCues);
+  }
 
   // Retry the missing ones in smaller chunks (models often drop/merge lines in big batches)
+  const maxDepth = useHyMT ? 4 : 2;
   const missing = targetCues.filter((c) => !translations[c.id]);
-  if (missing.length > 0 && depth < 2 && targetCues.length > 1) {
+  if (missing.length > 0 && depth < maxDepth && targetCues.length > 1) {
     const chunkSize = Math.max(1, Math.ceil(missing.length / 2));
     for (let i = 0; i < missing.length; i += chunkSize) {
       const chunk = missing.slice(i, i + chunkSize);
@@ -463,6 +638,23 @@ async function handleTestConnection(customSettings) {
     return {
       ok: true,
       reply: typeof res === 'string' ? res : String(res),
+      latencyMs: Date.now() - start
+    };
+  }
+  if (isHyMTModel(settings.model)) {
+    const reply = await callChatCompletion(
+      settings,
+      [
+        {
+          role: 'user',
+          content: buildHyMTPrompt([], [{ id: 1, text: 'Hello, welcome to the movie!' }], settings)
+        }
+      ],
+      HYMT_SAMPLING_OPTIONS
+    );
+    return {
+      ok: true,
+      reply: stripThinking(reply),
       latencyMs: Date.now() - start
     };
   }

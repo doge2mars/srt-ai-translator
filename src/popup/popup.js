@@ -85,24 +85,156 @@ let providerProfiles = {};
 let customModels = [];
 
 const TRACK_GLOSSARY_SAMPLE = [
+  // A/B/C Drills (业内通用，直接保留英文)
+  'A-march=A-march',
   'A-skip=A-skip',
+  'A-switch=A-switch',
   'B-skip=B-skip',
   'C-skip=C-skip',
-  'wicket drill=标志物步幅跑',
-  'drive phase=加速蹬伸阶段',
-  'max velocity=最大速度阶段',
+  // 英 → 中（短跑与田径训练）
+  'starting blocks=起跑器',
+  'block start=起跑器起跑',
+  'on your marks=各就位',
+  'set (position)=预备（姿势）',
+  'reaction time=反应时',
+  'block clearance=蹬离起跑器',
+  'first step=第一步',
+  'drive phase=起跑加速阶段',
+  'acceleration phase=加速阶段（0–30m）',
+  'triple extension=三关节伸展',
+  'shin angle=小腿角度',
+  'projection angle=出发角度',
+  'drive leg=蹬伸腿',
+  'max velocity=最大速度',
+  'top-end speed=极速段速度',
   'top speed=最高速度',
-  'ground contact time=触地时间',
+  'fly run=行进间跑',
+  'fly 10m=行进间 10 米',
+  'speed maintenance=速度保持',
+  'deceleration phase=减速阶段',
+  'speed endurance=速度耐力',
+  'upright running=直立跑',
+  'stride length=步长',
+  'stride frequency=步频',
+  'strides=大步加速跑',
+  'ground contact time (GCT)=触地时间',
+  'flight time=腾空时间',
+  'vertical force=垂直作用力',
+  'horizontal force=水平作用力',
+  'force-velocity profile=力量–速度曲线',
+  'front-side mechanics=前侧技术',
+  'back-side mechanics=后侧技术',
+  'knee lift=抬膝',
+  'hip extension=髋伸展',
+  'hip flexion=髋屈曲',
+  'hip drive=髋驱动',
+  'hip collapse=塌髋',
+  'rear-leg drag=后腿拖曳',
+  'foot strike=着地方式',
+  'forefoot strike=前脚掌着地',
+  'midfoot strike=全脚掌着地',
+  'heel strike=脚跟着地',
   'dorsiflexion=踝背屈',
-  'plyometrics=增强式训练',
+  'plantarflexion=跖屈',
+  'arm swing=摆臂',
+  'arm drive=摆臂驱动',
+  'elbow angle=肘角',
+  'posture=跑姿',
+  'lean=前倾',
+  'toe-off=蹬离地面',
+  'recovery leg=摆动腿',
+  'scissoring=剪刀式摆腿',
+  'sprint drills=短跑专项练习',
+  'wicket drill=标志物步幅跑',
   'high knees=高抬腿',
   'butt kicks=后踢腿',
   'bounding=跨步跳',
-  'strides=大步加速跑',
-  'block start=蹲踞式起跑',
-  'triple extension=三关节充分蹬伸',
-  'front side mechanics=前侧力学',
-  'back side mechanics=后侧力学',
+  'skipping=跳跃练习',
+  'hurdle hops=跨栏跳',
+  'mini hurdles=小栏架',
+  'pogo jumps=直腿弹跳',
+  'plyometrics=增强式训练',
+  'depth jump=跳深',
+  'box jump=跳箱',
+  'single-leg hop=单腿跳',
+  'double-leg hop=双腿跳',
+  'sled pull=拉雪橇',
+  'resisted sprint=抗阻冲刺',
+  'assisted sprint=助力冲刺',
+  'overspeed training=超速训练',
+  'tempo run=节奏跑',
+  'rhythm run=节奏跑（90% 强度）',
+  'interval training=间歇训练',
+  'speed endurance training=速度耐力训练',
+  'acceleration training=加速训练',
+  'max velocity training=极速训练',
+  'warm-up=热身',
+  'cool-down=放松',
+  'Achilles tendon=跟腱',
+  'calf (muscles)=小腿（肌群）',
+  'gastrocnemius=腓肠肌',
+  'soleus=比目鱼肌',
+  'quadriceps=股四头肌',
+  'hamstrings=腘绳肌',
+  'glutes=臀大肌',
+  'hip flexors=髋屈肌',
+  'core=核心',
+  'thoracolumbar fascia=胸腰筋膜',
+  'thoracolumbar junction (T12/L1)=胸腰交界（T12/L1）',
+  'latissimus dorsi=背阔肌',
+  'erector spinae=竖脊肌',
+  'foot intrinsics=足内在肌',
+  'ankle stiffness=踝刚度',
+  'foot stiffness=足刚度',
+  'tendon stiffness=肌腱刚度',
+  'elastic energy=弹性势能',
+  'stretch-shortening cycle (SSC)=拉伸–缩短周期',
+  'stiffness=刚度',
+  'power=爆发力',
+  'strength=力量',
+  'speed=速度',
+  'agility=灵敏',
+  'coordination=协调性',
+  'balance=平衡',
+  'flexibility=柔韧性',
+  'mobility=活动度',
+  'explosiveness=爆发力',
+  'rate of force development (RFD)=发力速率',
+  'timing gates=计时门',
+  '10m split=10 米分段',
+  '30m sprint=30 米冲刺',
+  '60m dash=60 米',
+  '100m dash=100 米',
+  'personal best (PB)=个人最好成绩',
+  'season best (SB)=赛季最好成绩',
+  'photo finish=终点摄影',
+  'false start=抢跑',
+  'wind reading=风速',
+  'tailwind=顺风',
+  'headwind=逆风',
+  'spikes=钉鞋',
+  'resistance bands=弹力带',
+  'weight vest=负重背心',
+  'timing system=计时系统',
+  // 日 → 中（静冈短跑学院、sedes100m）
+  'スプリント=短跑',
+  'スタート=起跑',
+  'スタートダッシュ=起跑加速',
+  '加速=加速',
+  '最高速度=最高速度',
+  '接地時間=触地时间',
+  '滞空時間=腾空时间',
+  'ピッチ=步频',
+  'ストライド=步幅',
+  'ハードルホップ=跨栏跳',
+  'バウンディング=跨步跳',
+  'ドリル=专项练习',
+  'アキレス腱=跟腱',
+  '股関節=髋关节',
+  '体幹=躯干',
+  '腕振り=摆臂',
+  '膝上げ=抬膝',
+  'フォーム=跑姿',
   'マーカー走=标志物跑'
 ].join('\n');
 
@@ -133,24 +265,52 @@ function parseGlossaryLines(rawText) {
   }
 
   const seps = ['=>', '->', '=', '\t', ','];
+  const translateToRe = /\s+translates\s+to\s+/i;
   const out = [];
   for (const rawLine of rawText.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
-    let sepIdx = -1;
-    let sepLen = 0;
-    for (const sep of seps) {
-      const idx = line.indexOf(sep);
-      if (idx > 0) {
-        sepIdx = idx;
-        sepLen = sep.length;
-        break;
-      }
+    if (
+      !line ||
+      line.startsWith('#') ||
+      line.startsWith('//') ||
+      line.startsWith('---') ||
+      line.startsWith('```') ||
+      line.startsWith('>') ||
+      line.startsWith('**') ||
+      /^Reference the following/i.test(line) ||
+      /^Translate the following/i.test(line) ||
+      /^\{source_text\}$/i.test(line)
+    ) {
+      continue;
     }
-    if (sepIdx === -1) continue;
-    const src = line.slice(0, sepIdx).trim().replace(/^["']|["']$/g, '');
-    const dst = line.slice(sepIdx + sepLen).trim().replace(/^["']|["']$/g, '');
-    if (src && dst) out.push({ src, dst });
+
+    let src = '';
+    let dst = '';
+    const tMatch = line.match(translateToRe);
+    if (tMatch && tMatch.index > 0) {
+      src = line.slice(0, tMatch.index);
+      dst = line.slice(tMatch.index + tMatch[0].length);
+    } else {
+      let sepIdx = -1;
+      let sepLen = 0;
+      for (const sep of seps) {
+        const idx = line.indexOf(sep);
+        if (idx > 0) {
+          sepIdx = idx;
+          sepLen = sep.length;
+          break;
+        }
+      }
+      if (sepIdx === -1) continue;
+      src = line.slice(0, sepIdx);
+      dst = line.slice(sepIdx + sepLen);
+    }
+
+    src = src.trim().replace(/^["']|["']$/g, '');
+    dst = dst.trim().replace(/^["']|["']$/g, '');
+    if (src && dst && !src.includes('{text}') && !dst.includes('{text}')) {
+      out.push({ src, dst });
+    }
   }
   return out;
 }

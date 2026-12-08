@@ -148,13 +148,13 @@
         <div class="field-header-row">
           <label for="glossary">专业术语表 <span id="glossaryCount" class="muted"></span></label>
           <div class="provider-actions">
-            <button type="button" id="presetTrackGlossaryBtn" class="action-btn" title="一键填入常用田径/短跑术语，与现有条目合并">田径模板</button>
-            <button type="button" id="importGlossaryBtn" class="action-btn" title="导入 .txt / .csv / .json 术语表（每行 原文=译文）">导入</button>
+            <button type="button" id="presetTrackGlossaryBtn" class="action-btn" title="一键填入短跑/田径中英日专业术语库（约148条），与现有条目合并">田径模板</button>
+            <button type="button" id="importGlossaryBtn" class="action-btn" title="导入 .txt / .md / .csv / .json 术语表（支持 原文=译文 或 HY-MT translates to 格式）">导入</button>
             <button type="button" id="exportGlossaryBtn" class="action-btn" title="导出当前术语表为 .txt 文件">导出</button>
           </div>
-          <input type="file" id="glossaryFileInput" accept=".txt,.csv,.tsv,.json,text/plain" hidden />
+          <input type="file" id="glossaryFileInput" accept=".txt,.md,.csv,.tsv,.json,text/plain,text/markdown" hidden />
         </div>
-        <textarea id="glossary" class="glossary-input" rows="4" placeholder="每行一条（支持 原文=译文 或 CSV），仅当前批次命中的词才会发给模型：&#10;B-skip=B-skip（保留英文）&#10;wicket drill=标志物步幅跑"></textarea>
+        <textarea id="glossary" class="glossary-input" rows="4" placeholder="每行一条（支持 原文=译文、HY-MT translates to 或 CSV），仅当前批次命中的词才会发给模型：&#10;B-skip=B-skip（保留英文）&#10;ground contact time (GCT)=触地时间"></textarea>
       </div>
 
       <div class="btn-row">
