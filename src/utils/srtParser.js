@@ -43,9 +43,279 @@
     return /<transcript[\s>]/i.test(text) && /<text\s+start=/i.test(text);
   }
 
+  const CJK_CHAR_RE = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
+  const ABBREV_END_RE = /(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc|e\.g|i\.e|Fig|No)\.|(?:^|\s)[A-Z]\.|\d\.)$/i;
+  const DANGLING_TAIL_WORDS = new Set([
+    'a', 'an', 'the', 'and', 'or', 'but', 'so', 'nor', 'yet', 'because', 'if', 'when',
+    'while', 'although', 'though', 'unless', 'until', 'since', 'that', 'which', 'who',
+    'whom', 'whose', 'where', 'to', 'of', 'in', 'on', 'at', 'for', 'from', 'with', 'by',
+    'into', 'onto', 'about', 'over', 'under', 'between', 'through', 'during', 'without',
+    'every', 'each', 'any', 'some', 'this', 'these', 'those', 'my', 'your', 'his', 'her',
+    'its', 'our', 'their', 'have', 'has', 'had', 'is', 'are', 'was', 'were', 'be', 'been',
+    'being', 'will', 'would', 'shall', 'should', 'can', 'could', 'may', 'might', 'must',
+    'do', 'does', 'did', "don't", "doesn't", "didn't", "can't", "won't", 'not', 'very',
+    'really', 'just', 'also', 'even', 'only', 'both', 'either', 'neither', 'how', 'what',
+    'why', 'as', 'than', 'like'
+  ]);
+  const CLAUSE_STARTER_WORDS = new Set([
+    'and', 'but', 'so', 'because', 'when', 'while', 'if', 'although', 'though', 'unless',
+    'until', 'which', 'where', 'whereas', 'however', 'therefore', 'instead', 'then', 'now',
+    'next', 'first', 'second', 'third', 'finally', 'every'
+  ]);
+
+  function normWord(text) {
+    return String(text || '').toLowerCase().replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, '');
+  }
+
+  function isSentenceEnd(text) {
+    const t = String(text || '').trim();
+    if (!/[.?!。？！…]["”’)\]]*$/.test(t)) return false;
+    const core = t.replace(/["”’)\]]+$/, '');
+    return !ABBREV_END_RE.test(core);
+  }
+
+  function isClauseEnd(text) {
+    return /[,;:、，；：—–]["”’)\]]*$/.test(String(text || '').trim());
+  }
+
+  function joinTokenTexts(tokens) {
+    let out = '';
+    for (let i = 0; i < tokens.length; i++) {
+      const part = String(tokens[i].text || '').trim();
+      if (!part) continue;
+      if (!out) {
+        out = part;
+        continue;
+      }
+      const noSpaceBefore = /^[.,!?;:)\]}、。，！？；：》」』】%％]/.test(part);
+      const noSpaceAfter = /[([{"“‘《「『【]$/.test(out);
+      const cjkBoundary =
+        CJK_CHAR_RE.test(out.charAt(out.length - 1)) || CJK_CHAR_RE.test(part.charAt(0));
+      out += noSpaceBefore || noSpaceAfter || cjkBoundary ? part : ` ${part}`;
+    }
+    return out.trim();
+  }
+
+  function splitEventTextIntoSubTokens(text, start, end) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    const dur = Math.max(0.06, (Number(end) || 0) - (Number(start) || 0));
+    const pieces = [];
+    for (const wsPart of clean.split(/\s+/).filter(Boolean)) {
+      if (CJK_CHAR_RE.test(wsPart)) {
+        const sub = wsPart.match(/[^.?!。？！…,;:、，；：—–]+[.?!。？！…,;:、，；：—–]?["”’)\]]*|.+$/g);
+        if (sub) {
+          for (const p of sub) if (p) pieces.push(p);
+        } else {
+          pieces.push(wsPart);
+        }
+      } else if (
+        !/^\d+(?:\.\d+)+\S*$/.test(wsPart) &&
+        !/^(?:[A-Za-z]\.){2,}\S*$/.test(wsPart) &&
+        /[A-Za-z][.?!]["”’)\]]*[A-Za-z"'“‘(\[]/.test(wsPart) &&
+        !ABBREV_END_RE.test(wsPart)
+      ) {
+        const sub = wsPart.match(/[^.?!]+[.?!]?["”’)\]]*|.+$/g);
+        if (sub) {
+          for (const p of sub) if (p) pieces.push(p);
+        } else {
+          pieces.push(wsPart);
+        }
+      } else {
+        pieces.push(wsPart);
+      }
+    }
+    if (pieces.length === 0) return [];
+    if (pieces.length === 1) {
+      return [{ start, end: start + dur, text: pieces[0] }];
+    }
+    const totalChars = pieces.reduce((sum, p) => sum + Math.max(1, p.length), 0);
+    let cursor = start;
+    return pieces.map((p, idx) => {
+      const ratio = Math.max(1, p.length) / totalChars;
+      const pieceEnd = idx === pieces.length - 1 ? start + dur : cursor + dur * ratio;
+      const tok = { start: cursor, end: Math.max(cursor + 0.04, pieceEnd), text: p };
+      cursor = pieceEnd;
+      return tok;
+    });
+  }
+
+  function extractYouTubeJson3Tokens(events) {
+    const validEvents = [];
+    for (const ev of events) {
+      if (!ev || !Array.isArray(ev.segs) || typeof ev.tStartMs !== 'number') continue;
+      const fullText = ev.segs
+        .map((s) => (s && typeof s.utf8 === 'string' ? s.utf8 : ''))
+        .join('')
+        .replace(/\n+/g, ' ')
+        .trim();
+      if (!fullText) continue;
+      validEvents.push({ ev, fullText });
+    }
+    if (validEvents.length === 0) return [];
+
+    const tokens = [];
+    for (let idx = 0; idx < validEvents.length; idx++) {
+      const { ev, fullText } = validEvents[idx];
+      const evStart = ev.tStartMs / 1000;
+      const rawEnd = evStart + ((typeof ev.dDurationMs === 'number' ? ev.dDurationMs : 2500) / 1000);
+      const nextEvStart =
+        idx + 1 < validEvents.length ? validEvents[idx + 1].ev.tStartMs / 1000 : Infinity;
+      const hasOffsets = ev.segs.some((s) => s && typeof s.tOffsetMs === 'number');
+
+      if (!hasOffsets) {
+        const evEnd =
+          nextEvStart > evStart && nextEvStart < rawEnd ? nextEvStart : rawEnd;
+        tokens.push(...splitEventTextIntoSubTokens(fullText, evStart, evEnd));
+        continue;
+      }
+
+      const rawSegs = [];
+      for (const s of ev.segs) {
+        const segText = s && typeof s.utf8 === 'string' ? s.utf8.replace(/\n+/g, ' ').trim() : '';
+        if (!segText) continue;
+        const tokStart = (ev.tStartMs + (typeof s.tOffsetMs === 'number' ? s.tOffsetMs : 0)) / 1000;
+        rawSegs.push({ start: tokStart, text: segText });
+      }
+      for (let k = 0; k < rawSegs.length; k++) {
+        const curSeg = rawSegs[k];
+        const nxtSegStart = k + 1 < rawSegs.length ? rawSegs[k + 1].start : Infinity;
+        const tailCap = Math.min(
+          rawEnd,
+          nextEvStart > curSeg.start ? nextEvStart : rawEnd,
+          curSeg.start + 2.2
+        );
+        const candidateEnd = Number.isFinite(nxtSegStart) ? nxtSegStart : tailCap;
+        const tokEnd = Math.max(curSeg.start + 0.06, candidateEnd);
+        const hasMultiWords = /\s/.test(curSeg.text);
+        const hasInternalCjkSplit =
+          CJK_CHAR_RE.test(curSeg.text) &&
+          /[.?!。？！…,;:、，；：—–]/.test(curSeg.text.slice(0, -1));
+        if (hasMultiWords || hasInternalCjkSplit) {
+          tokens.push(...splitEventTextIntoSubTokens(curSeg.text, curSeg.start, tokEnd));
+        } else {
+          tokens.push({ start: curSeg.start, end: tokEnd, text: curSeg.text });
+        }
+      }
+    }
+    return tokens;
+  }
+
+  function findBestSplitIndex(buf, isCjk) {
+    const minIdx = Math.max(1, Math.floor(buf.length * 0.45));
+    const maxIdx = buf.length - 1;
+    if (minIdx > maxIdx) return Math.max(1, buf.length - 1);
+
+    for (let k = maxIdx; k >= minIdx; k--) {
+      if (isClauseEnd(buf[k - 1].text)) return k;
+    }
+
+    let bestGapIdx = -1;
+    let bestGap = 0.22;
+    for (let k = minIdx; k <= maxIdx; k++) {
+      const gap = buf[k].start - buf[k - 1].end;
+      if (gap >= bestGap && !DANGLING_TAIL_WORDS.has(normWord(buf[k - 1].text))) {
+        bestGap = gap;
+        bestGapIdx = k;
+      }
+    }
+    if (bestGapIdx !== -1) return bestGapIdx;
+
+    if (!isCjk) {
+      for (let k = maxIdx; k >= Math.max(2, minIdx); k--) {
+        if (CLAUSE_STARTER_WORDS.has(normWord(buf[k].text))) return k;
+      }
+      let k = buf.length;
+      let steps = 0;
+      while (k > 1 && steps < 3 && DANGLING_TAIL_WORDS.has(normWord(buf[k - 1].text))) {
+        k--;
+        steps++;
+      }
+      if (k < buf.length && k >= 1) return k;
+    }
+
+    return buf.length;
+  }
+
+  function groupTokensIntoCues(tokens) {
+    if (!tokens || tokens.length === 0) return [];
+    const rawCues = [];
+    let buf = [];
+
+    const flush = (slice) => {
+      const target = slice || buf;
+      if (!target || target.length === 0) return;
+      const text = joinTokenTexts(target);
+      if (text) {
+        const start = target[0].start;
+        const end = Math.max(start + 0.25, target[target.length - 1].end);
+        rawCues.push({ start, end, text });
+      }
+      if (!slice) buf = [];
+    };
+
+    for (const tok of tokens) {
+      if (!tok || !tok.text) continue;
+      if (buf.length > 0) {
+        const bufText = joinTokenTexts(buf);
+        const isCjk = CJK_CHAR_RE.test(bufText);
+        const minChars = isCjk ? 14 : 32;
+        const hardChars = isCjk ? 54 : 140;
+        const hardDur = isCjk ? 8.5 : 8.8;
+        const gap = tok.start - buf[buf.length - 1].end;
+        const curDur = buf[buf.length - 1].end - buf[0].start;
+
+        if (gap >= 0.85) {
+          flush();
+        } else if (
+          gap >= 0.45 &&
+          (bufText.length >= minChars || curDur >= 2.2) &&
+          !DANGLING_TAIL_WORDS.has(normWord(buf[buf.length - 1].text))
+        ) {
+          flush();
+        } else if (
+          joinTokenTexts([...buf, tok]).length > hardChars ||
+          tok.end - buf[0].start > hardDur
+        ) {
+          const splitIdx = findBestSplitIndex(buf, isCjk);
+          if (splitIdx > 0 && splitIdx < buf.length) {
+            flush(buf.slice(0, splitIdx));
+            buf = buf.slice(splitIdx);
+          } else {
+            flush();
+          }
+        }
+      }
+
+      buf.push(tok);
+
+      const afterText = joinTokenTexts(buf);
+      const afterDur = buf[buf.length - 1].end - buf[0].start;
+      const afterCjk = CJK_CHAR_RE.test(afterText);
+      const softChars = afterCjk ? 36 : 95;
+      const softDur = afterCjk ? 5.5 : 6.0;
+      if (isSentenceEnd(tok.text)) {
+        flush();
+      } else if (isClauseEnd(tok.text) && (afterText.length >= softChars || afterDur >= softDur)) {
+        flush();
+      }
+    }
+    flush();
+
+    for (let i = 0; i < rawCues.length; i++) {
+      const cur = rawCues[i];
+      cur.id = i;
+      const next = rawCues[i + 1];
+      if (next && next.start > cur.start && next.start < cur.end) {
+        cur.end = Math.max(cur.start + 0.05, next.start);
+      }
+    }
+    return rawCues;
+  }
+
   function parseYouTubeXml(text) {
-    const cues = [];
-    const re = /<text\s+[^>]*start=["']([\d.]+)["'][^>]*dur=["']([\d.]+)["'][^>]*>([\s\S]*?)<\/text>/gi;
+    const rawEvents = [];
+    const re = /<text\s+[^>]*start=["']([\d.]+)["'](?:[^>]*dur=["']([\d.]+)["'])?[^>]*>([\s\S]*?)<\/text>/gi;
     let m;
     while ((m = re.exec(text)) !== null) {
       const start = parseFloat(m[1]) || 0;
@@ -58,66 +328,27 @@
         .replace(/&quot;/g, '"');
       const clean = cleanSubtitleText(raw);
       if (!clean) continue;
-      cues.push({ id: cues.length, start, end: start + dur, text: clean });
+      rawEvents.push({ start, end: start + dur, text: clean.replace(/\n+/g, ' ').trim() });
     }
-    return cues;
+    if (rawEvents.length === 0) return [];
+    const tokens = [];
+    for (let i = 0; i < rawEvents.length; i++) {
+      const cur = rawEvents[i];
+      const next = rawEvents[i + 1];
+      const evEnd = next && next.start > cur.start && next.start < cur.end ? next.start : cur.end;
+      tokens.push(...splitEventTextIntoSubTokens(cur.text, cur.start, evEnd));
+    }
+    return groupTokensIntoCues(tokens);
   }
 
   function parseJsonSubtitleObject(obj) {
     if (!obj || typeof obj !== 'object') return null;
 
-    // 1. YouTube timedtext fmt=json3: { events: [{ tStartMs, dDurationMs, segs: [{ utf8 }] }] }
+    // 1. YouTube timedtext fmt=json3: { events: [{ tStartMs, dDurationMs, segs: [{ utf8, tOffsetMs }] }] }
     if (Array.isArray(obj.events)) {
-      const rawEvents = [];
-      for (const ev of obj.events) {
-        if (!ev || !Array.isArray(ev.segs) || typeof ev.tStartMs !== 'number') continue;
-        const text = ev.segs
-          .map((s) => (s && typeof s.utf8 === 'string' ? s.utf8 : ''))
-          .join('')
-          .replace(/\n+/g, ' ')
-          .trim();
-        if (!text) continue;
-        const start = ev.tStartMs / 1000;
-        const dur = (typeof ev.dDurationMs === 'number' ? ev.dDurationMs : 2500) / 1000;
-        rawEvents.push({ start, end: start + dur, text });
-      }
-      if (rawEvents.length > 0) {
-        // 1) Clamp overlapping end times (common in YouTube auto-generated captions)
-        const clamped = [];
-        for (let i = 0; i < rawEvents.length; i++) {
-          const cur = rawEvents[i];
-          const next = rawEvents[i + 1];
-          const end = next && next.start > cur.start && next.start < cur.end ? next.start : cur.end;
-          if (end - cur.start < 0.05) continue;
-          clamped.push({ start: cur.start, end, text: cur.text });
-        }
-
-        // 2) Smartly merge fragmented ASR cues into natural sentence clauses
-        const cues = [];
-        for (let i = 0; i < clamped.length; i++) {
-          const cur = { ...clamped[i] };
-          while (i + 1 < clamped.length) {
-            const nxt = clamped[i + 1];
-            const endsWithPunct = /[.?!。？！…♪"”’)]$/.test(cur.text);
-            const gap = nxt.start - cur.end;
-            const totalDur = nxt.end - cur.start;
-            const isCjk = /[\u3040-\u30ff\u4e00-\u9fff]/.test(cur.text);
-            const maxLen = isCjk ? 38 : 92;
-            const joiner = isCjk ? ' ' : ' ';
-            const combinedLen = cur.text.length + 1 + nxt.text.length;
-
-            if (!endsWithPunct && gap <= 0.55 && totalDur <= 6.8 && combinedLen <= maxLen) {
-              cur.text = `${cur.text}${joiner}${nxt.text}`.replace(/\s+/g, ' ').trim();
-              cur.end = nxt.end;
-              i++;
-            } else {
-              break;
-            }
-          }
-          cues.push({ id: cues.length, start: cur.start, end: cur.end, text: cur.text });
-        }
-        return cues;
-      }
+      const tokens = extractYouTubeJson3Tokens(obj.events);
+      const cues = groupTokensIntoCues(tokens);
+      if (cues.length > 0) return cues;
     }
 
     // 2. Bilibili JSON subtitle: { body: [{ from, to, content }] }
@@ -508,6 +739,7 @@
     hashString,
     formatSrtTimestamp,
     exportSrt,
-    mergeCues
+    mergeCues,
+    groupTokensIntoCues
   };
 })(window);
