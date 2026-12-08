@@ -164,7 +164,7 @@ function matchGlossaryForBatch(glossaryRaw, contextCues, targetCues) {
   for (const entry of entries) {
     if (matched.length >= 30) break;
     for (const variant of getTermVariants(entry.src)) {
-      if (/^[A-Za-z0-9\s\-./+()]+$/.test(variant)) {
+      if (/^[A-Za-z0-9\s\-./+()'’]+$/.test(variant)) {
         const re = buildAsciiTermRegex(variant);
         const m = re ? haystack.match(re) : null;
         if (m) {

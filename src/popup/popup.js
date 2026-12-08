@@ -216,6 +216,17 @@ const TRACK_GLOSSARY_SAMPLE = [
   'resistance bands=弹力带',
   'weight vest=负重背心',
   'timing system=计时系统',
+  // 口语高频与防翻车补充
+  "athlete's foot=运动员的脚",
+  'athlete foot=运动员的脚',
+  'ground contact=触地',
+  'foot contact=脚部触地',
+  'calves=小腿肌群',
+  'quads=股四头肌',
+  'hammy=腘绳肌',
+  'hammies=腘绳肌',
+  'achilles=跟腱',
+  'PR=个人最好成绩',
   // 日 → 中（静冈短跑学院、sedes100m）
   'スプリント=短跑',
   'スタート=起跑',
